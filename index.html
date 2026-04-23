@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MediCare — Smart Clinic Appointment System</title>
+    <meta name="description" content="Book appointments with top doctors instantly. MediCare connects you with verified specialists for seamless healthcare.">
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <!-- Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Styles -->
+    <link rel="stylesheet" href="style.css">
+    <!-- Razorpay Checkout SDK -->
+    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+</head>
+<body>
+    <!-- TOAST -->
+    <div id="toast" class="toast"></div>
+    <!-- LOADING OVERLAY -->
+    <div id="loading" class="loading hidden"><div class="spinner"></div><span>Please wait...</span></div>
+
+    <!-- ═══════════════════════════════════════════════
+         AUTH SCREEN
+    ═══════════════════════════════════════════════ -->
+    <div id="authScreen" class="screen active">
+        <div class="auth-bg">
+            <div class="auth-bg-shape shape1"></div>
+            <div class="auth-bg-shape shape2"></div>
+            <div class="auth-bg-shape shape3"></div>
+        </div>
+        <div class="auth-container">
+            <div class="auth-brand">
+                <div class="brand-icon"><i class="fas fa-heartbeat"></i></div>
+                <h1>MediCare</h1>
+                <p>Your Health, Our Priority</p>
+            </div>
+
+            <!-- LOGIN -->
+            <div id="loginForm" class="auth-form active">
+                <h2>Welcome Back <span class="wave">👋</span></h2>
+                <p class="auth-subtitle">Sign in to your account</p>
+                <div class="form-group">
+                    <label><i class="fas fa-envelope"></i> Email</label>
+                    <input type="email" id="loginEmail" placeholder="you@example.com" autocomplete="email">
+                </div>
+                <div class="form-group">
+                    <label><i class="fas fa-lock"></i> Password</label>
+                    <div class="pw-wrap">
+                        <input type="password" id="loginPassword" placeholder="••••••••" autocomplete="current-password">
+                        <button type="button" class="pw-toggle" onclick="togglePw('loginPassword',this)"><i class="fas fa-eye"></i></button>
+                    </div>
+                </div>
+                <button onclick="login()" class="btn btn-primary btn-glow" id="loginBtn">
+                    <i class="fas fa-sign-in-alt"></i> Sign In
+                </button>
+                <div class="auth-divider"><span>Demo Credentials</span></div>
+                <div class="demo-creds">
+                    <div class="cred-pill" onclick="fillCred('admin@medicare.com','admin123')">
+                        <i class="fas fa-user-shield"></i> Admin
+                    </div>
+                    <div class="cred-pill" onclick="fillCred('doctor1@medicare.com','password123')">
+                        <i class="fas fa-user-md"></i> Doctor
+                    </div>
+                    <div class="cred-pill" onclick="fillCred('patient@test.com','patient123')">
+                        <i class="fas fa-user"></i> Patient
+                    </div>
+                </div>
+                <p class="switch-form">No account? <a onclick="showSignup()">Create one free</a></p>
+            </div>
+
+            <!-- SIGNUP -->
+            <div id="signupForm" class="auth-form">
+                <h2>Create Account</h2>
+                <p class="auth-subtitle">Join MediCare today</p>
+                <div class="form-group">
+                    <label>Register As</label>
+                    <div class="role-selector">
+                        <label class="role-option active" id="rolePatientLabel">
+                            <input type="radio" name="signupRole" value="patient" checked onchange="toggleSignupFields()">
+                            <i class="fas fa-user"></i> Patient
+                        </label>
+                        <label class="role-option" id="roleDoctorLabel">
+                            <input type="radio" name="signupRole" value="doctor" onchange="toggleSignupFields()">
+                            <i class="fas fa-user-md"></i> Doctor
+                        </label>
+                    </div>
+                </div>
+                <!-- Patient Fields -->
+                <div id="patientSignupFields">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Full Name</label>
+                            <input type="text" id="signupName" placeholder="John Doe">
+                        </div>
+                        <div class="form-group">
+                            <label>Phone</label>
+                            <input type="tel" id="signupPhone" placeholder="9876543210">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label>Email</label>
+                        <input type="email" id="signupEmail" placeholder="john@example.com">
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Password</label>
+                            <input type="password" id="signupPassword" placeholder="Min 6 chars">
+                        </div>
+                        <div class="form-group">
+                            <label>Confirm Password</label>
+                            <input type="password" id="signupConfirmPassword" placeholder="Repeat password">
+                        </div>
+                    </div>
+                </div>
+                <!-- Doctor Fields -->
+                <div id="doctorSignupFields" style="display:none;">
+                    <div class="info-banner"><i class="fas fa-info-circle"></i> Doctor accounts require admin approval.</div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Full Name</label>
+                            <input type="text" id="signupDoctorName" placeholder="Dr. Jane Smith">
+                        </div>
+                        <div class="form-group">
+                            <label>Specialty</label>
+                            <select id="signupDoctorSpecialty">
+                                <option value="Cardiologist">Cardiologist</option>
+                                <option value="Dentist">Dentist</option>
+                                <option value="General Physician">General Physician</option>
+                                <option value="Pediatrician">Pediatrician</option>
+                                <option value="Dermatologist">Dermatologist</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Email</label>
+                            <input type="email" id="signupDoctorEmail" placeholder="dr@hospital.com">
+                        </div>
+                        <div class="form-group">
+                            <label>Phone</label>
+                            <input type="tel" id="signupDoctorPhone" placeholder="9876543210">
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group" style="width: 100%;">
+                            <label><i class="fas fa-camera"></i> Profile Image <span style="color:#ef4444;">*Required</span></label>
+                            <input type="file" id="signupDoctorPhoto" accept="image/*" required>
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Location</label>
+                            <input type="text" id="signupDoctorLocation" placeholder="Mumbai, MH">
+                        </div>
+                        <div class="form-group">
+                            <label>Consultation Fee (₹)</label>
+                            <input type="number" id="signupDoctorFee" placeholder="500">
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Password</label>
+                            <input type="password" id="signupDoctorPassword" placeholder="Min 6 chars">
+                        </div>
+                        <div class="form-group">
+                            <label>Confirm Password</label>
+                            <input type="password" id="signupDoctorConfirmPassword" placeholder="Repeat">
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label><i class="fas fa-file-alt"></i> Medical Certificate <span style="color:#ef4444;">*Required</span></label>
+                            <input type="file" id="doctorCertificate" accept=".pdf,image/*" required>
+                        </div>
+                        <div class="form-group">
+                            <label><i class="fas fa-file-contract"></i> NOC Document <span style="color:#ef4444;">*Required</span></label>
+                            <input type="file" id="doctorNOC" accept=".pdf,image/*" required>
+                        </div>
+                    </div>
+                </div>
+                <button onclick="signup()" class="btn btn-primary btn-glow">
+                    <i class="fas fa-user-plus"></i> Create Account
+                </button>
+                <p class="switch-form">Already have an account? <a onclick="showLogin()">Sign In</a></p>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════
+         PATIENT SCREEN
+    ═══════════════════════════════════════════════ -->
+    <div id="patientScreen" class="screen">
+        <nav class="navbar glass-nav">
+            <div class="nav-brand">
+                <div class="brand-icon-sm"><i class="fas fa-heartbeat"></i></div>
+                <span>MediCare</span>
+            </div>
+            <div class="nav-links">
+                <a id="navBrowse" onclick="showPatientView('browse')" class="nav-link active">
+                    <i class="fas fa-search"></i> Find Doctors
+                </a>
+                <a id="navAppointments" onclick="showPatientView('appointments')" class="nav-link">
+                    <i class="fas fa-calendar-check"></i> My Appointments
+                </a>
+            </div>
+            <div class="nav-user" style="position:relative;">
+                <div class="user-avatar" id="patientAvatar" onclick="toggleProfileMenu('patientProfileMenu')" style="cursor:pointer;" title="Account">P</div>
+                <span id="patientName">Patient</span>
+                <!-- Profile Dropdown -->
+                <div id="patientProfileMenu" class="profile-dropdown" style="display:none;">
+                    <div class="profile-dropdown-header">
+                        <div class="user-avatar" id="patientAvatarMenu" style="width:44px;height:44px;font-size:18px;">P</div>
+                        <div>
+                            <div id="patientNameMenu" style="font-weight:700;font-size:14px;">Patient</div>
+                            <div style="font-size:12px;color:var(--text-muted);">Patient Account</div>
+                        </div>
+                    </div>
+                    <div class="profile-dropdown-divider"></div>
+                    <button class="profile-dropdown-btn" onclick="logout(); closeProfileMenu('patientProfileMenu')">
+                        <i class="fas fa-sign-out-alt"></i> Logout
+                    </button>
+                    <button class="profile-dropdown-btn danger" onclick="confirmDeleteAccount()">
+                        <i class="fas fa-trash-alt"></i> Delete Account
+                    </button>
+                </div>
+            </div>
+        </nav>
+
+        <!-- BROWSE DOCTORS -->
+        <div id="browseView" class="content-view active">
+            <div class="hero-section">
+                <div class="hero-text">
+                    <h2>Find Your <span class="gradient-text">Perfect</span> Doctor</h2>
+                    <p>Book appointments with experienced, verified specialists</p>
+                </div>
+                <div class="hero-stats">
+                    <div class="stat-pill"><i class="fas fa-user-md"></i> <span id="doctorCount">10</span> Doctors</div>
+                    <div class="stat-pill"><i class="fas fa-shield-alt"></i> Verified</div>
+                    <div class="stat-pill"><i class="fas fa-clock"></i> Instant Booking</div>
+                </div>
+            </div>
+            <div class="filters glass-card">
+                <div class="filter-group">
+                    <label><i class="fas fa-stethoscope"></i> Specialty</label>
+                    <select id="filterSpecialty" onchange="filterDoctors()">
+                        <option value="">All Specialties</option>
+                        <option value="Cardiologist">Cardiologist</option>
+                        <option value="Dentist">Dentist</option>
+                        <option value="General Physician">General Physician</option>
+                        <option value="Pediatrician">Pediatrician</option>
+                        <option value="Dermatologist">Dermatologist</option>
+                    </select>
+                </div>
+                <div class="filter-group">
+                    <label><i class="fas fa-map-marker-alt"></i> Location</label>
+                    <input type="text" id="filterLocation" placeholder="City, State" oninput="filterDoctors()">
+                </div>
+                <div class="filter-group">
+                    <label><i class="fas fa-sort"></i> Sort By</label>
+                    <select id="sortBy" onchange="filterDoctors()">
+                        <option value="rating">Best Rating</option>
+                        <option value="fee_low">Fee: Low → High</option>
+                        <option value="fee_high">Fee: High → Low</option>
+                    </select>
+                </div>
+            </div>
+            <div id="doctorsGrid" class="doctors-grid"></div>
+        </div>
+
+        <!-- MY APPOINTMENTS -->
+        <div id="appointmentsView" class="content-view">
+            <div class="page-header">
+                <h2><i class="fas fa-calendar-check"></i> My Appointments</h2>
+                <p>Manage your upcoming and past appointments</p>
+            </div>
+            <div class="tabs-row">
+                <button class="tab-btn active" onclick="switchApptTab('upcoming',this)">Upcoming</button>
+                <button class="tab-btn" onclick="switchApptTab('past',this)">Past</button>
+            </div>
+            <div id="patientAppointmentsList" class="appointments-list"></div>
+        </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════
+         DOCTOR SCREEN
+    ═══════════════════════════════════════════════ -->
+    <div id="doctorScreen" class="screen">
+        <div class="doctor-layout">
+            <!-- Sidebar -->
+            <aside class="doctor-sidebar glass-card">
+                <div class="sidebar-brand">
+                    <div class="brand-icon-sm"><i class="fas fa-heartbeat"></i></div>
+                    <span>MediCare</span>
+                </div>
+                <nav class="sidebar-nav">
+                    <a onclick="showDoctorView('appointments')" class="sidebar-link active" id="sdAppt">
+                        <i class="fas fa-calendar"></i> Appointments
+                    </a>
+                    <a onclick="showDoctorView('availability')" class="sidebar-link" id="sdAvail">
+                        <i class="fas fa-clock"></i> Availability
+                    </a>
+                    <a onclick="showDoctorView('settings')" class="sidebar-link" id="sdSettings">
+                        <i class="fas fa-cog"></i> Settings
+                    </a>
+                </nav>
+                <div class="sidebar-footer" style="position:relative;">
+                    <div class="sidebar-user" onclick="toggleProfileMenu('doctorProfileMenu')" style="cursor:pointer;padding:8px;border-radius:var(--radius-md);transition:var(--transition);" onmouseover="this.style.background='var(--primary-light)'" onmouseout="this.style.background='transparent'">
+                        <div class="user-avatar" id="doctorAvatar">D</div>
+                        <div>
+                            <div id="doctorName" class="sidebar-name">Doctor</div>
+                            <div class="sidebar-role">Click to manage account</div>
+                        </div>
+                        <i class="fas fa-chevron-up" style="font-size:11px;color:var(--text-muted);margin-left:auto;"></i>
+                    </div>
+                    <!-- Doctor Profile Dropdown -->
+                    <div id="doctorProfileMenu" class="profile-dropdown doctor-profile-dropdown" style="display:none;bottom:calc(100% + 8px);top:auto;">
+                        <div class="profile-dropdown-header">
+                            <div class="user-avatar" id="doctorAvatarMenu" style="width:44px;height:44px;font-size:18px;">D</div>
+                            <div>
+                                <div id="doctorNameMenu" style="font-weight:700;font-size:14px;">Doctor</div>
+                                <div style="font-size:12px;color:var(--text-muted);">Doctor Account</div>
+                            </div>
+                        </div>
+                        <div class="profile-dropdown-divider"></div>
+                        <button class="profile-dropdown-btn" onclick="logout(); closeProfileMenu('doctorProfileMenu')">
+                            <i class="fas fa-sign-out-alt"></i> Logout
+                        </button>
+                        <button class="profile-dropdown-btn danger" onclick="confirmDeleteAccount()">
+                            <i class="fas fa-trash-alt"></i> Delete Account
+                        </button>
+                    </div>
+                </div>
+            </aside>
+
+            <!-- Main Content -->
+            <main class="doctor-main">
+                <!-- Doctor Appointments -->
+                <div id="doctorAppointmentsView" class="content-view active">
+                    <div class="page-header">
+                        <h2>My Appointments</h2>
+                        <p>Manage your patient appointments</p>
+                    </div>
+                    <div class="tabs-row">
+                        <button class="tab-btn active" onclick="switchDoctorApptTab('upcoming',this)">Upcoming</button>
+                        <button class="tab-btn" onclick="switchDoctorApptTab('past',this)">Past</button>
+                    </div>
+                    <div id="doctorAppointmentsList" class="appointments-list"></div>
+                </div>
+
+                <!-- Availability View -->
+                <div id="availabilityView" class="content-view">
+                    <div class="page-header">
+                        <h2>Availability & Schedule</h2>
+                        <p>Manage your working hours and specific day slots</p>
+                    </div>
+                    <div class="avail-grid">
+                        <!-- General Settings -->
+                        <div class="glass-card avail-card">
+                            <h3><i class="fas fa-sliders-h"></i> General Settings</h3>
+                            <p class="card-subtitle">Default daily schedule</p>
+                            <div class="form-group">
+                                <label><i class="fas fa-clock"></i> Working Hours Start</label>
+                                <select id="startTime" class="styled-select">
+                                    <!-- filled by JS -->
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label><i class="fas fa-clock"></i> Working Hours End</label>
+                                <select id="endTime" class="styled-select">
+                                    <!-- filled by JS -->
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label><i class="fas fa-users"></i> Patients per Hour</label>
+                                <select id="patientsPerHour" class="styled-select">
+                                    <option value="1">1 patient/hour</option>
+                                    <option value="2">2 patients/hour</option>
+                                    <option value="3">3 patients/hour</option>
+                                    <option value="4" selected>4 patients/hour</option>
+                                    <option value="6">6 patients/hour</option>
+                                </select>
+                            </div>
+                            <button onclick="updateAvailability()" class="btn btn-primary">
+                                <i class="fas fa-save"></i> Save Settings
+                            </button>
+                        </div>
+
+                        <!-- Date Specific Overrides -->
+                        <div class="glass-card avail-card">
+                            <h3><i class="fas fa-calendar-day"></i> Date Specific Overrides</h3>
+                            <p class="card-subtitle">Select a date to block/unblock slots or toggle day off</p>
+                            <div class="mini-calendar" id="miniCalendar"></div>
+                            <div class="selected-date-info" id="selectedDateInfo">
+                                <div class="selected-date-header" id="selectedDateHeader"></div>
+                                <button class="btn-day-off" id="dayOffBtn" onclick="toggleDayOff()"></button>
+                                <p class="slot-legend">
+                                    <span class="legend-dot available"></span> Available &nbsp;
+                                    <span class="legend-dot blocked"></span> Blocked (click to unblock) &nbsp;
+                                    <span class="legend-dot booked"></span> Booked by patient
+                                </p>
+                                <div id="dateSlots" class="date-slots"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Settings View -->
+                <div id="doctorSettingsView" class="content-view">
+                    <div class="page-header">
+                        <h2>Account Settings</h2>
+                        <p>Update your account information</p>
+                    </div>
+
+                    <!-- Consultation Fee Card -->
+                    <div class="glass-card settings-card" style="margin-bottom:24px;">
+                        <h3><i class="fas fa-rupee-sign"></i> Consultation Fee</h3>
+                        <p style="color:var(--text-muted);font-size:13px;margin-bottom:20px;">Update your visiting/consultation charge for patients.</p>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label><i class="fas fa-rupee-sign"></i> New Fee (₹)</label>
+                                <input type="number" id="newConsultationFee" placeholder="e.g. 500" min="0">
+                            </div>
+                            <div class="form-group" style="display:flex;align-items:flex-end;">
+                                <button onclick="updateConsultationFee()" class="btn btn-primary" style="margin-bottom:18px;">
+                                    <i class="fas fa-save"></i> Update Fee
+                                </button>
+                            </div>
+                        </div>
+                        <div id="currentFeeDisplay" style="font-size:13px;color:var(--text-muted);"></div>
+                    </div>
+
+                    <!-- Change Password Card -->
+                    <div class="glass-card settings-card">
+                        <h3><i class="fas fa-lock"></i> Change Password</h3>
+                        <div class="form-group">
+                            <label>Current Password</label>
+                            <input type="password" id="currentPassword" placeholder="Enter current password">
+                        </div>
+                        <div class="form-group">
+                            <label>New Password</label>
+                            <input type="password" id="newPassword" placeholder="Min 6 characters">
+                        </div>
+                        <div class="form-group">
+                            <label>Confirm New Password</label>
+                            <input type="password" id="confirmNewPassword" placeholder="Repeat new password">
+                        </div>
+                        <button onclick="changePassword()" class="btn btn-primary">
+                            <i class="fas fa-save"></i> Update Password
+                        </button>
+                    </div>
+                </div>
+            </main>
+        </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════
+         ADMIN SCREEN
+    ═══════════════════════════════════════════════ -->
+    <div id="adminScreen" class="screen">
+        <nav class="navbar glass-nav">
+            <div class="nav-brand">
+                <div class="brand-icon-sm admin-brand"><i class="fas fa-heartbeat"></i></div>
+                <span>MediCare <span class="admin-badge">Admin</span></span>
+            </div>
+            <div class="nav-links">
+                <a onclick="showAdminView('doctors')" class="nav-link" id="adminNavDoctors">
+                    <i class="fas fa-user-md"></i> Doctors
+                </a>
+                <a onclick="showAdminView('bookings')" class="nav-link" id="adminNavBookings">
+                    <i class="fas fa-calendar"></i> All Bookings
+                </a>
+            </div>
+            <div class="nav-user">
+                <div class="user-avatar admin-av"><i class="fas fa-user-shield"></i></div>
+                <span>Administrator</span>
+                <button onclick="logout()" class="btn btn-outline-sm"><i class="fas fa-sign-out-alt"></i></button>
+            </div>
+        </nav>
+
+        <!-- Admin: Doctors -->
+        <div id="adminDoctorsView" class="content-view active" style="padding:30px;">
+            <div class="page-header">
+                <h2>Pending Approvals</h2>
+                <p>Review and approve doctor applications</p>
+            </div>
+            <div id="pendingDoctorsList" class="doctors-list"></div>
+
+            <div class="page-header" style="margin-top:40px;">
+                <h2>Approved Doctors</h2>
+                <button onclick="showCreateDoctorForm()" class="btn btn-primary">
+                    <i class="fas fa-plus"></i> Add Doctor
+                </button>
+            </div>
+            <div id="createDoctorForm" class="glass-card form-container hidden" style="margin-bottom:24px;">
+                <h3>Create Doctor Account</h3>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Full Name</label>
+                        <input type="text" id="adminDoctorName" placeholder="Dr. John Doe">
+                    </div>
+                    <div class="form-group">
+                        <label>Email</label>
+                        <input type="email" id="adminDoctorEmail" placeholder="dr@clinic.com">
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Specialty</label>
+                        <select id="adminDoctorSpecialty">
+                            <option value="Cardiologist">Cardiologist</option>
+                            <option value="Dentist">Dentist</option>
+                            <option value="General Physician">General Physician</option>
+                            <option value="Pediatrician">Pediatrician</option>
+                            <option value="Dermatologist">Dermatologist</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Location</label>
+                        <input type="text" id="adminDoctorLocation" placeholder="City, State">
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Consultation Fee (₹)</label>
+                        <input type="number" id="adminDoctorFee" placeholder="500">
+                    </div>
+                    <div class="form-group">
+                        <label>Password</label>
+                        <input type="password" id="adminDoctorPassword" value="password123">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>Profile Image (Required)</label>
+                    <input type="file" id="adminDoctorPhoto" accept="image/*" required>
+                </div>
+                <div class="btn-row">
+                    <button onclick="adminCreateDoctor()" class="btn btn-primary"><i class="fas fa-plus"></i> Create</button>
+                    <button onclick="hideCreateDoctorForm()" class="btn btn-secondary">Cancel</button>
+                </div>
+            </div>
+            <div id="doctorsList" class="doctors-list"></div>
+        </div>
+
+        <!-- Admin: All Bookings -->
+        <div id="adminBookingsView" class="content-view" style="padding:30px;">
+            <div class="page-header">
+                <h2>All Appointments</h2>
+                <p>View all bookings across the system</p>
+            </div>
+            <div id="allBookingsList" class="appointments-list"></div>
+        </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════
+         MODALS
+    ═══════════════════════════════════════════════ -->
+
+    <!-- Booking Modal -->
+    <div id="bookingModal" class="modal">
+        <div class="modal-content modal-lg">
+            <button class="modal-close" onclick="closeBookingModal()"><i class="fas fa-times"></i></button>
+            <div class="modal-header">
+                <h2><i class="fas fa-calendar-plus"></i> Book Appointment</h2>
+            </div>
+            <div id="doctorInfoModal" class="doctor-info-banner"></div>
+            <div class="booking-body">
+                <div class="form-group">
+                    <label><i class="fas fa-calendar"></i> Select Date</label>
+                    <input type="date" id="appointmentDate" onchange="loadTimeSlots()">
+                </div>
+                <div class="form-group">
+                    <label><i class="fas fa-clock"></i> Select Time Slot</label>
+                    <div id="timeSlots" class="time-slots-grid"></div>
+                </div>
+                <div class="form-group">
+                    <label><i class="fas fa-notes-medical"></i> Medical History (Optional)</label>
+                    <textarea id="medicalHistory" rows="3" placeholder="Share any relevant medical history, symptoms..."></textarea>
+                </div>
+                <div class="form-group">
+                    <label><i class="fas fa-file-medical"></i> Upload Report (Optional)</label>
+                    <input type="file" id="medicalReport" accept=".pdf,.png,.jpg,.jpeg" style="width:100%; border:1px solid var(--border); padding:8px; border-radius:8px;">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button onclick="closeBookingModal()" class="btn btn-secondary">Cancel</button>
+                <button onclick="confirmBooking()" class="btn btn-primary btn-glow" id="bookBtn">
+                    <i class="fas fa-calendar-check"></i> Confirm & Pay
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Payment Modal -->
+    <div id="paymentModal" class="modal">
+        <div class="modal-content modal-payment">
+            <button class="modal-close" onclick="cancelPaymentAndClose()"><i class="fas fa-times"></i></button>
+            <div class="payment-header">
+                <div class="payment-icon"><i class="fas fa-credit-card"></i></div>
+                <h2>Complete Payment</h2>
+                <div class="payment-amount" id="paymentAmount">₹500</div>
+            </div>
+            <!-- Payment Failed Overlay (shown on cancel) -->
+            <div id="paymentFailMsg" style="display:none; flex-direction:column; align-items:center; justify-content:center; padding:32px 24px; gap:14px;">
+                <div style="width:64px;height:64px;border-radius:50%;background:rgba(239,68,68,0.12);display:flex;align-items:center;justify-content:center;">
+                    <i class="fas fa-times-circle" style="font-size:32px;color:#ef4444;"></i>
+                </div>
+                <h3 style="color:#ef4444;margin:0;font-size:18px;">Payment Cancelled</h3>
+                <p style="color:var(--text-muted);font-size:13px;text-align:center;margin:0;">Your slot has been released.<br>You can re-book this or any other slot.</p>
+            </div>
+            <div class="payment-body" id="paymentBodyContent">
+                <p style="color:var(--text-muted);font-size:13px;text-align:center;margin-bottom:20px;">
+                    Choose how you'd like to pay for your appointment.
+                </p>
+
+                <!-- Pay with Razorpay (Card, UPI, Netbanking etc) -->
+                <div class="rzp-option-card" id="rzpOptionCard" onclick="selectPaymentOption('razorpay')">
+                    <div class="rzp-option-icon"><i class="fas fa-bolt"></i></div>
+                    <div class="rzp-option-info">
+                        <div class="rzp-option-title">Pay Online</div>
+                        <div class="rzp-option-sub">Card · Netbanking · Wallets (via Razorpay)</div>
+                    </div>
+                    <div class="rzp-option-check" id="rzpCheckOnline"><i class="fas fa-check-circle"></i></div>
+                </div>
+
+                <!-- Pay by UPI (Manual QR + UPI ID) -->
+                <div class="rzp-option-card" id="rzpOptionQR" onclick="selectPaymentOption('upi')">
+                    <div class="rzp-option-icon qr"><i class="fas fa-qrcode"></i></div>
+                    <div class="rzp-option-info">
+                        <div class="rzp-option-title">Pay via UPI</div>
+                        <div class="rzp-option-sub">Scan QR · PhonePe · GPay · Paytm</div>
+                    </div>
+                    <div class="rzp-option-check" id="rzpCheckQR"><i class="fas fa-check-circle"></i></div>
+                </div>
+
+                <!-- UPI Panel (static QR + UPI ID input) -->
+                <div id="upiPanel" style="display:none; padding:8px 0 4px;">
+                    <div class="upi-panel-inner">
+                        <!-- QR Code Image -->
+                        <div style="text-align:center;margin-bottom:16px;">
+                            <div style="font-size:13px;font-weight:600;color:var(--text-secondary);margin-bottom:10px;"><i class="fas fa-qrcode" style="color:var(--primary)"></i> Scan QR to Pay</div>
+                            <img id="staticQrImage" src="C:\Users\krish\OneDrive\Desktop\smartclinic\app2\Screenshot 2026-04-17 194449.png" alt="UPI QR Code" style="width:190px;height:190px;border-radius:14px;border:3px solid var(--primary);box-shadow:0 4px 24px rgba(37,99,235,0.18);object-fit:contain;background:#fff;" onerror="this.style.display='none';document.getElementById('qrPlaceholder').style.display='flex';">
+                            <div id="qrPlaceholder" style="display:none;width:190px;height:190px;border-radius:14px;border:2px dashed var(--border);align-items:center;justify-content:center;flex-direction:column;gap:8px;color:var(--text-muted);margin:0 auto;">
+                                <i class="fas fa-qrcode" style="font-size:48px;color:#d1d5db;"></i>
+                                <span style="font-size:12px;">QR not available</span>
+                            </div>
+                            <p style="margin-top:8px;font-size:12px;color:var(--text-muted);">Scan with PhonePe, GPay or any UPI app</p>
+                        </div>
+                        <!-- Divider -->
+                        <div style="display:flex;align-items:center;gap:10px;margin:8px 0 16px;">
+                            <div style="flex:1;height:1px;background:var(--border);"></div>
+                            <span style="font-size:12px;color:var(--text-muted);font-weight:600;">OR PAY BY UPI ID</span>
+                            <div style="flex:1;height:1px;background:var(--border);"></div>
+                        </div>
+                        <!-- UPI ID Input -->
+                        <div style="margin-bottom:10px;">
+                            <label style="font-size:13px;font-weight:600;color:var(--text-secondary);margin-bottom:6px;display:block;"><i class="fas fa-at" style="color:var(--primary);"></i> UPI ID</label>
+                            <input type="text" id="upiIdInput" placeholder="e.g. yourname@ybl or 9876543210@paytm" style="width:100%;padding:11px 14px;border:2px solid var(--border);border-radius:var(--radius-md);font-size:14px;font-family:var(--font);background:rgba(255,255,255,0.9);color:var(--text-primary);transition:var(--transition);" onfocus="this.style.borderColor='var(--primary)';this.style.boxShadow='0 0 0 3px rgba(37,99,235,0.12)'" onblur="this.style.borderColor='var(--border)';this.style.boxShadow='none'">
+                            <small style="font-size:11px;color:var(--text-muted);margin-top:4px;display:block;">Enter your UPI ID and send ₹<span id="upiAmountHint">0</span> to <strong id="doctorUpiIdDisplay" style="color:var(--primary);">doctor's UPI</strong></small>
+                        </div>
+                        <div style="background:var(--warning-light);border-radius:var(--radius-md);padding:10px 14px;font-size:12px;color:#92400e;display:flex;align-items:flex-start;gap:8px;">
+                            <i class="fas fa-info-circle" style="margin-top:2px;flex-shrink:0;"></i>
+                            <span>After paying, click <strong>Confirm Payment</strong> below. Your booking will be confirmed pending doctor verification.</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Pay with Cash -->
+                <div class="rzp-option-card" id="rzpOptionCash" onclick="selectPaymentOption('cash')">
+                    <div class="rzp-option-icon cash"><i class="fas fa-money-bill-wave"></i></div>
+                    <div class="rzp-option-info">
+                        <div class="rzp-option-title">Pay at Clinic</div>
+                        <div class="rzp-option-sub">Cash · Your slot is reserved</div>
+                    </div>
+                    <div class="rzp-option-check" id="rzpCheckCash"><i class="fas fa-check-circle"></i></div>
+                </div>
+
+                <div class="payment-security">
+                    <i class="fas fa-shield-alt"></i> Online payments secured by Razorpay · 256-bit SSL
+                </div>
+            </div>
+            <div class="modal-footer" id="paymentFooterContent">
+                <button onclick="cancelPaymentAndClose()" class="btn btn-secondary">Cancel</button>
+                <button onclick="processPayment()" class="btn btn-success btn-glow" id="payBtn">
+                    <i class="fas fa-lock"></i> Proceed to Pay
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Success Modal -->
+    <div id="successModal" class="modal">
+        <div class="modal-content modal-success">
+            <div class="success-animation">
+                <div class="success-circle">
+                    <i class="fas fa-check"></i>
+                </div>
+            </div>
+            <h2>Booking Confirmed!</h2>
+            <p id="successMessage">Your appointment has been booked successfully.</p>
+            <div id="successDetails" class="success-details"></div>
+            <button onclick="closeSuccessModal()" class="btn btn-primary btn-glow">
+                <i class="fas fa-calendar-check"></i> View My Appointments
+            </button>
+        </div>
+    </div>
+
+    <!-- Appointment Details Modal -->
+    <div id="detailsModal" class="modal">
+        <div class="modal-content">
+            <button class="modal-close" onclick="closeDetailsModal()"><i class="fas fa-times"></i></button>
+            <div class="modal-header">
+                <h2><i class="fas fa-info-circle"></i> Appointment Details</h2>
+            </div>
+            <div id="appointmentDetails"></div>
+        </div>
+    </div>
+
+    <!-- Block Slot Modal (Doctor) -->
+    <div id="blockSlotModal" class="modal">
+        <div class="modal-content modal-sm">
+            <button class="modal-close" onclick="closeBlockSlotModal()"><i class="fas fa-times"></i></button>
+            <div class="modal-header">
+                <h2><i class="fas fa-ban"></i> Block Slot</h2>
+            </div>
+            <p id="blockSlotInfo"></p>
+            <div class="form-group">
+                <label>Reason (optional)</label>
+                <input type="text" id="blockReason" placeholder="e.g. Walk-in patient">
+            </div>
+            <div class="modal-footer">
+                <button onclick="closeBlockSlotModal()" class="btn btn-secondary">Cancel</button>
+                <button onclick="confirmBlockSlot()" class="btn btn-danger">Block Slot</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Delete Account Confirmation Modal -->
+    <div id="deleteAccountModal" class="modal">
+        <div class="modal-content modal-sm">
+            <button class="modal-close" onclick="closeDeleteAccountModal()"><i class="fas fa-times"></i></button>
+            <div style="padding:32px 28px;text-align:center;">
+                <div style="width:72px;height:72px;border-radius:50%;background:rgba(220,38,38,0.1);display:flex;align-items:center;justify-content:center;margin:0 auto 20px;">
+                    <i class="fas fa-exclamation-triangle" style="font-size:32px;color:#dc2626;"></i>
+                </div>
+                <h2 style="font-size:20px;font-weight:800;color:var(--text-primary);margin-bottom:10px;">Delete Account?</h2>
+                <p style="color:var(--text-muted);font-size:14px;margin-bottom:24px;line-height:1.6;">This action is <strong style="color:var(--danger);">permanent and irreversible</strong>. All your appointments, data and profile will be deleted.</p>
+                <div class="form-group" style="text-align:left;">
+                    <label style="font-size:13px;font-weight:600;color:var(--text-secondary);">Type <strong>DELETE</strong> to confirm</label>
+                    <input type="text" id="deleteConfirmInput" placeholder="Type DELETE" style="width:100%;padding:11px 14px;border:2px solid var(--border);border-radius:var(--radius-md);font-size:14px;font-family:var(--font);text-align:center;letter-spacing:2px;" oninput="checkDeleteConfirm()">
+                </div>
+                <div style="display:flex;gap:12px;margin-top:8px;">
+                    <button onclick="closeDeleteAccountModal()" class="btn btn-secondary" style="flex:1;">Cancel</button>
+                    <button onclick="deleteAccount()" class="btn btn-danger" id="deleteAccountBtn" style="flex:1;" disabled>
+                        <i class="fas fa-trash-alt"></i> Delete Account
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
