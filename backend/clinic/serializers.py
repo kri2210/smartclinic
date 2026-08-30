@@ -90,11 +90,14 @@ class DoctorListSerializer(serializers.ModelSerializer):
         return obj.photo_url or 'https://randomuser.me/api/portraits/lego/1.jpg'
 
     def get_available_slots_count(self, doctor):
+        booked = getattr(doctor, 'booked_count', None)
+        if booked is None:
+            today = date.today()
+            booked = Appointment.objects.filter(
+                doctor=doctor, appointment_date__gte=today, status='upcoming'
+            ).count()
+        from datetime import datetime
         today = date.today()
-        booked = Appointment.objects.filter(
-            doctor=doctor, appointment_date__gte=today, status='upcoming'
-        ).count()
-        from datetime import datetime, timedelta as td
         start = doctor.work_start
         end = doctor.work_end
         hours = (datetime.combine(today, end) - datetime.combine(today, start)).seconds // 3600

@@ -12,7 +12,9 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from django.contrib.auth import authenticate, get_user_model
 from django.http import HttpResponse
 from django.db import IntegrityError
+from django.db.models import Count, Q
 from django.conf import settings
+from django.utils import timezone
 from datetime import date, datetime, timedelta
 import random
 import string
@@ -32,6 +34,20 @@ from .serializers import (
 )
 
 User = get_user_model()
+
+# In-memory cache for decoded file bytes (avoids repeated base64 decode)
+_FILE_CACHE = {}
+_FILE_CACHE_MAX = 200
+
+
+def _cache_get(key):
+    return _FILE_CACHE.get(key)
+
+
+def _cache_set(key, value):
+    if len(_FILE_CACHE) >= _FILE_CACHE_MAX:
+        _FILE_CACHE.pop(next(iter(_FILE_CACHE)))
+    _FILE_CACHE[key] = value
 
 
 def encode_file(file_obj):
@@ -75,9 +91,18 @@ class ServeDoctorFileView(APIView):
         if not data:
             return HttpResponse(status=404)
 
-        resp = HttpResponse(base64.b64decode(data), content_type=ct)
+        cache_key = f'doctor:{doctor_id}:{file_type}'
+        cached = _cache_get(cache_key)
+        if cached:
+            binary, ct, filename = cached
+        else:
+            binary = base64.b64decode(data)
+            _cache_set(cache_key, (binary, ct, filename))
+
+        resp = HttpResponse(binary, content_type=ct)
         resp['Content-Disposition'] = f'inline; filename="{filename}"'
         resp['Access-Control-Allow-Origin'] = '*'
+        resp['Cache-Control'] = 'public, max-age=86400'
         return resp
 
 
@@ -96,9 +121,19 @@ class ServeReportFileView(APIView):
 
         ct = report.file_content_type or 'application/octet-stream'
         filename = report.file_name or 'report'
-        resp = HttpResponse(base64.b64decode(report.file_data), content_type=ct)
+
+        cache_key = f'report:{report_id}'
+        cached = _cache_get(cache_key)
+        if cached:
+            binary, ct, filename = cached
+        else:
+            binary = base64.b64decode(report.file_data)
+            _cache_set(cache_key, (binary, ct, filename))
+
+        resp = HttpResponse(binary, content_type=ct)
         resp['Content-Disposition'] = f'inline; filename="{filename}"'
         resp['Access-Control-Allow-Origin'] = '*'
+        resp['Cache-Control'] = 'public, max-age=3600'
         return resp
 
 
@@ -303,7 +338,20 @@ class DoctorListView(generics.ListAPIView):
     permission_classes = [AllowAny]
 
     def get_queryset(self):
-        qs = Doctor.objects.filter(is_approved=True, is_active=True)
+        today = date.today()
+        qs = Doctor.objects.filter(is_approved=True, is_active=True).annotate(
+            booked_count=Count(
+                'doctor_appointments',
+                filter=Q(
+                    doctor_appointments__appointment_date__gte=today,
+                    doctor_appointments__status='upcoming',
+                ),
+            )
+        ).defer(
+            'photo_data', 'certificate_data', 'noc_data',
+            'photo_filename', 'certificate_filename', 'noc_filename',
+            'photo_content_type', 'certificate_content_type', 'noc_content_type',
+        )
         specialty = self.request.query_params.get('specialty')
         location = self.request.query_params.get('location')
         sort = self.request.query_params.get('sort', 'rating')
@@ -363,7 +411,7 @@ class DoctorSlotsView(APIView):
         slots = []
         current = datetime.combine(slot_date, start)
         end_dt = datetime.combine(slot_date, end)
-        now = datetime.now()
+        now = timezone.localtime(timezone.now()).replace(tzinfo=None)
 
         # Get booked times
         booked_times = set(
@@ -770,18 +818,27 @@ class AdminAllAppointmentsView(APIView):
         # Auto-update all stale appointments
         Appointment.auto_update_statuses()
 
-        upcoming = Appointment.get_upcoming().select_related('patient', 'doctor', 'report')
-        completed = Appointment.get_completed().select_related('patient', 'doctor', 'report')
+        upcoming_qs = Appointment.get_upcoming().select_related('patient', 'doctor', 'report')
+        completed_qs = Appointment.get_completed().select_related('patient', 'doctor', 'report')
+        cancelled_qs = Appointment.objects.filter(
+            status='cancelled'
+        ).select_related('patient', 'doctor', 'report').order_by('-appointment_date', '-appointment_time')
 
         ctx = {'request': request}
+        upcoming_data = AppointmentSerializer(upcoming_qs, many=True, context=ctx).data
+        completed_data = AppointmentSerializer(completed_qs, many=True, context=ctx).data
+        cancelled_data = AppointmentSerializer(cancelled_qs, many=True, context=ctx).data
+
+        all_data = sorted(
+            upcoming_data + completed_data + cancelled_data,
+            key=lambda a: (a.get('appointment_date', ''), a.get('appointment_time', '')),
+            reverse=True,
+        )
+
         return Response({
-            'upcoming': AppointmentSerializer(upcoming, many=True, context=ctx).data,
-            'completed': AppointmentSerializer(completed, many=True, context=ctx).data,
-            'all': AppointmentSerializer(
-                Appointment.objects.all().select_related('patient', 'doctor', 'report')
-                .order_by('-appointment_date', '-appointment_time'),
-                many=True, context=ctx
-            ).data,
+            'upcoming': upcoming_data,
+            'completed': completed_data,
+            'all': all_data,
         })
 
 

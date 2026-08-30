@@ -5,7 +5,8 @@
              Doctor Availability, Slot Blocking, Day-Off
 ═══════════════════════════════════════════════════════════════ */
 
-const API = 'http://127.0.0.1:8000/api';
+const API = `${window.location.origin}/api`;
+const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
 // ─── State ────────────────────────────────────────────────────
 let currentUser = null;
@@ -16,6 +17,12 @@ let selectedTimeSlot = null;
 let pendingAppointmentId = null;
 let patientApptData = { upcoming: [], past: [] };
 let doctorApptData = { upcoming: [], past: [] };
+let isRefreshing = false;
+let refreshPromise = null;
+let filterDebounceTimer = null;
+
+const doctorsCache = { key: null, data: null, ts: 0 };
+const apptCache = { patient: null, doctor: null, ts: 0 };
 
 // Calendar state
 let calYear = new Date().getFullYear();
@@ -24,23 +31,74 @@ let selectedCalDate = null;
 let blockingSlot = null;
 
 // ─── API Helpers ──────────────────────────────────────────────
-async function apiCall(endpoint, method = 'GET', body = null, auth = false) {
+async function refreshAccessToken() {
+    const refresh = localStorage.getItem('mc_refresh');
+    if (!refresh) return false;
+
+    if (isRefreshing && refreshPromise) return refreshPromise;
+
+    isRefreshing = true;
+    refreshPromise = (async () => {
+        try {
+            const res = await fetch(`${API}/auth/token/refresh/`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ refresh }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) return false;
+            accessToken = data.access;
+            localStorage.setItem('mc_token', data.access);
+            if (data.refresh) localStorage.setItem('mc_refresh', data.refresh);
+            return true;
+        } catch (err) {
+            console.error('Token refresh failed:', err);
+            return false;
+        } finally {
+            isRefreshing = false;
+            refreshPromise = null;
+        }
+    })();
+
+    return refreshPromise;
+}
+
+function handleSessionExpired() {
+    clearSession();
+    switchScreen('authScreen');
+    showLogin();
+    showToast('Session expired. Please log in again.', 'warning');
+}
+
+async function apiCall(endpoint, method = 'GET', body = null, auth = false, retried = false) {
     const headers = {};
     if (auth && accessToken) headers['Authorization'] = `Bearer ${accessToken}`;
 
     const opts = { method, headers };
     if (body) {
         if (body instanceof FormData) {
-            opts.body = body; // fetch boundary added automatically
+            opts.body = body;
         } else {
             headers['Content-Type'] = 'application/json';
             opts.body = JSON.stringify(body);
         }
     }
 
+    const isAuthEndpoint = endpoint.includes('/auth/login') ||
+        endpoint.includes('/auth/register') ||
+        endpoint.includes('/auth/token/refresh');
+
     try {
         const res = await fetch(`${API}${endpoint}`, opts);
         const data = await res.json().catch(() => ({}));
+
+        if (res.status === 401 && auth && !retried && !isAuthEndpoint) {
+            const refreshed = await refreshAccessToken();
+            if (refreshed) return apiCall(endpoint, method, body, auth, true);
+            handleSessionExpired();
+            return { ok: false, status: 401, data: { error: 'Session expired', code: 'token_expired' } };
+        }
+
         return { ok: res.ok, status: res.status, data };
     } catch (err) {
         console.error('API Error:', err);
@@ -96,8 +154,51 @@ function showToast(msg, type = 'info') {
     t._timer = setTimeout(() => t.classList.remove('show'), 4000);
 }
 
-function showLoading() { document.getElementById('loading').classList.remove('hidden'); }
-function hideLoading() { document.getElementById('loading').classList.add('hidden'); }
+function showLoading(msg = 'Please wait...') {
+    const el = document.getElementById('loading');
+    const span = el.querySelector('span');
+    if (span) span.textContent = msg;
+    el.classList.remove('hidden');
+}
+function hideLoading() {
+    document.getElementById('loading').classList.add('hidden');
+}
+
+function showSessionRestore(show) {
+    const el = document.getElementById('sessionRestore');
+    if (el) el.classList.toggle('hidden', !show);
+}
+
+function showDoctorSkeletons() {
+    const grid = document.getElementById('doctorsGrid');
+    grid.innerHTML = Array(6).fill(0).map((_, i) => `
+        <div class="doctor-card skeleton-card" style="animation-delay:${i * 0.06}s">
+            <div class="doctor-header">
+                <div class="skeleton skeleton-photo"></div>
+                <div style="flex:1">
+                    <div class="skeleton skeleton-line lg"></div>
+                    <div class="skeleton skeleton-line md"></div>
+                    <div class="skeleton skeleton-line sm"></div>
+                </div>
+            </div>
+            <div class="skeleton skeleton-line full"></div>
+            <div class="skeleton skeleton-line full"></div>
+            <div class="skeleton skeleton-btn"></div>
+        </div>`).join('');
+}
+
+function showApptSkeletons(containerId) {
+    const container = document.getElementById(containerId);
+    container.innerHTML = Array(3).fill(0).map((_, i) => `
+        <div class="appointment-card skeleton-card" style="animation-delay:${i * 0.08}s">
+            <div class="skeleton skeleton-date"></div>
+            <div style="flex:1">
+                <div class="skeleton skeleton-line lg"></div>
+                <div class="skeleton skeleton-line md"></div>
+                <div class="skeleton skeleton-line sm"></div>
+            </div>
+        </div>`).join('');
+}
 
 function switchScreen(id) {
     document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
@@ -258,12 +359,22 @@ function logout() {
 async function routeUser() {
     if (!currentUser) return;
 
-    // Refresh user data to get doctor_id if needed
-    const { ok, data: meData } = await apiCall('/auth/me/', 'GET', null, true);
-    if (ok) {
-        currentUser = { ...currentUser, ...meData };
-        localStorage.setItem('mc_user', JSON.stringify(currentUser));
+    showSessionRestore(true);
+    const { ok, data: meData, status } = await apiCall('/auth/me/', 'GET', null, true);
+    showSessionRestore(false);
+
+    if (!ok) {
+        if (status !== 401) {
+            showToast('Could not restore session. Please log in.', 'error');
+            clearSession();
+            switchScreen('authScreen');
+            showLogin();
+        }
+        return;
     }
+
+    currentUser = { ...currentUser, ...meData };
+    localStorage.setItem('mc_user', JSON.stringify(currentUser));
 
     if (currentUser.role === 'admin') {
         switchScreen('adminScreen');
@@ -272,7 +383,6 @@ async function routeUser() {
         const initials = currentUser.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
         document.getElementById('doctorAvatar').textContent = initials;
         document.getElementById('doctorName').textContent = currentUser.name;
-        // Sync dropdown menu
         const dAMenu = document.getElementById('doctorAvatarMenu');
         const dNMenu = document.getElementById('doctorNameMenu');
         if (dAMenu) dAMenu.textContent = initials;
@@ -283,7 +393,6 @@ async function routeUser() {
         const initials = currentUser.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
         document.getElementById('patientAvatar').textContent = initials;
         document.getElementById('patientName').textContent = currentUser.name;
-        // Sync dropdown menu
         const pAMenu = document.getElementById('patientAvatarMenu');
         const pNMenu = document.getElementById('patientNameMenu');
         if (pAMenu) pAMenu.textContent = initials;
@@ -313,9 +422,25 @@ function showPatientView(view) {
 }
 
 // ─── Load Doctors ─────────────────────────────────────────────
-async function loadDoctors() {
-    const grid = document.getElementById('doctorsGrid');
-    grid.innerHTML = '<div class="empty-state"><i class="fas fa-spinner fa-spin"></i><h3>Loading doctors...</h3></div>';
+function getDoctorsCacheKey() {
+    const specialty = document.getElementById('filterSpecialty')?.value || '';
+    const location = document.getElementById('filterLocation')?.value || '';
+    const sort = document.getElementById('sortBy')?.value || '';
+    return `${specialty}|${location}|${sort}`;
+}
+
+async function loadDoctors(force = false) {
+    const cacheKey = getDoctorsCacheKey();
+    const now = Date.now();
+
+    if (!force && doctorsCache.key === cacheKey && doctorsCache.data && (now - doctorsCache.ts) < CACHE_TTL) {
+        allDoctors = doctorsCache.data;
+        document.getElementById('doctorCount').textContent = allDoctors.length;
+        displayDoctors(allDoctors);
+        return;
+    }
+
+    showDoctorSkeletons();
 
     const specialty = document.getElementById('filterSpecialty').value;
     const location = document.getElementById('filterLocation').value;
@@ -328,16 +453,22 @@ async function loadDoctors() {
 
     const { ok, data } = await apiCall(`/doctors/${qs}`);
     if (!ok || !Array.isArray(data)) {
-        grid.innerHTML = '<div class="empty-state"><i class="fas fa-exclamation-triangle"></i><h3>Could not load doctors</h3><p>Make sure the backend server is running.</p></div>';
+        document.getElementById('doctorsGrid').innerHTML = '<div class="empty-state"><i class="fas fa-exclamation-triangle"></i><h3>Could not load doctors</h3><p>Make sure the backend server is running.</p><button class="btn btn-primary btn-sm" onclick="loadDoctors(true)" style="margin-top:12px"><i class="fas fa-redo"></i> Retry</button></div>';
         return;
     }
 
     allDoctors = data;
+    doctorsCache.key = cacheKey;
+    doctorsCache.data = data;
+    doctorsCache.ts = Date.now();
     document.getElementById('doctorCount').textContent = data.length;
     displayDoctors(data);
 }
 
-function filterDoctors() { loadDoctors(); }
+function filterDoctors() {
+    clearTimeout(filterDebounceTimer);
+    filterDebounceTimer = setTimeout(() => loadDoctors(), 300);
+}
 
 function displayDoctors(doctors) {
     const grid = document.getElementById('doctorsGrid');
@@ -346,16 +477,15 @@ function displayDoctors(doctors) {
         return;
     }
 
-    grid.innerHTML = doctors.map(d => {
+    grid.innerHTML = doctors.map((d, i) => {
         const slots = d.available_slots_count;
         const slotClass = slots > 10 ? 'badge-available' : slots > 0 ? 'badge-limited' : 'badge-full';
         const slotText = slots > 0 ? `${slots} slots` : 'Full';
-        const stars = '★'.repeat(Math.round(d.rating)) + '☆'.repeat(5 - Math.round(d.rating));
 
         return `
-        <div class="doctor-card" onclick="openBookingModal('${d.id}')">
+        <div class="doctor-card fade-in-up" style="animation-delay:${i * 0.05}s" onclick="openBookingModal('${d.id}')">
             <div class="doctor-header">
-                <img src="${d.photo_display}" class="doctor-photo" alt="${d.name}" onerror="this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(d.name)}&background=2563eb&color=fff'">
+                <img src="${d.photo_display}" class="doctor-photo" alt="${d.name}" loading="lazy" decoding="async" onerror="this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(d.name)}&background=0d9488&color=fff'">
                 <div class="doctor-info">
                     <h3>${d.name}</h3>
                     <div class="doctor-specialty">${d.specialization}</div>
@@ -768,19 +898,36 @@ function closeSuccessModal() {
 
 
 // ─── Patient Appointments ─────────────────────────────────────
-async function loadPatientAppointments(tab = 'upcoming') {
+async function loadPatientAppointments(tab = 'upcoming', force = false) {
     const container = document.getElementById('patientAppointmentsList');
-    container.innerHTML = '<div class="empty-state"><i class="fas fa-spinner fa-spin"></i><h3>Loading...</h3></div>';
+    const now = Date.now();
 
-    const { ok, data } = await apiCall('/appointments/my/', 'GET', null, true);
-    if (!ok || !data) {
-        container.innerHTML = '<div class="empty-state"><i class="fas fa-exclamation-triangle"></i><h3>Failed to load appointments</h3></div>';
+    if (!force && apptCache.patient && (now - apptCache.ts) < CACHE_TTL) {
+        patientApptData = apptCache.patient;
+        renderPatientAppts(tab);
         return;
     }
 
-    // API returns { upcoming: [], completed: [], cancelled: [] }
+    showApptSkeletons('patientAppointmentsList');
+
+    const { ok, data, status } = await apiCall('/appointments/my/', 'GET', null, true);
+    if (!ok || !data) {
+        const isExpired = status === 401 || data?.code === 'token_expired';
+        container.innerHTML = `<div class="empty-state">
+            <i class="fas fa-${isExpired ? 'lock' : 'exclamation-triangle'}"></i>
+            <h3>${isExpired ? 'Session expired' : 'Failed to load appointments'}</h3>
+            <p>${isExpired ? 'Please log in again to view your appointments.' : 'Check your connection and try again.'}</p>
+            ${isExpired
+                ? '<button class="btn btn-primary btn-sm" onclick="logout()" style="margin-top:12px"><i class="fas fa-sign-in-alt"></i> Log In</button>'
+                : '<button class="btn btn-primary btn-sm" onclick="loadPatientAppointments(\'upcoming\', true)" style="margin-top:12px"><i class="fas fa-redo"></i> Retry</button>'}
+        </div>`;
+        return;
+    }
+
     patientApptData.upcoming = data.upcoming || [];
     patientApptData.past = [...(data.completed || []), ...(data.cancelled || [])];
+    apptCache.patient = { upcoming: patientApptData.upcoming, past: patientApptData.past };
+    apptCache.ts = Date.now();
 
     renderPatientAppts(tab);
 }

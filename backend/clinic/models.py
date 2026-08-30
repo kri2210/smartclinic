@@ -240,6 +240,11 @@ class Appointment(models.Model):
     class Meta:
         db_table = 'clinic_appointment'
         ordering = ['-appointment_date', '-appointment_time']
+        indexes = [
+            models.Index(fields=['doctor', 'appointment_date', 'status']),
+            models.Index(fields=['patient', 'status', '-appointment_date']),
+            models.Index(fields=['status', 'appointment_date']),
+        ]
         unique_together = ('doctor', 'appointment_date', 'appointment_time')
 
     def __str__(self):
